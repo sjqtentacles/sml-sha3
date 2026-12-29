@@ -187,9 +187,11 @@ struct
 
   (* Full Keccak sponge: absorb `msg` with padding then squeeze `outLen` bytes.
      rate   : bytes per block (1600 bits - capacity) / 8
-     dsbyte : domain separation suffix byte (0x06 = SHA-3, 0x1F = SHAKE, 0x04 = cSHAKE) *)
+     dsbyte : domain separation suffix byte (0x06 = SHA-3, 0x1F = SHAKE, 0x04 = cSHAKE)
+     Raises Size if outLen is negative. *)
   fun sponge (rate : int) (dsbyte : int) (outLen : int) (msg : string) : string =
     let
+      val () = if outLen < 0 then raise Size else ()
       val s    = Array.array (25, 0w0 : Word64.word)
       val mlen = String.size msg
 
@@ -234,26 +236,35 @@ struct
 
   (* ---- NIST SP 800-185 helpers ---- *)
 
-  fun encodeLeft (x : int) : string =
+  (* Bit lengths are computed in IntInf: 8 * size overflows MLton's 32-bit int
+     from 2^28 bytes on. All encoders raise Size on a negative argument. *)
+  fun bitLength (bytes : int) : IntInf.int = 8 * IntInf.fromInt bytes
+
+  (* (number of base-256 digits, digits), at least one digit *)
+  fun lengthDigits (x : IntInf.int) : int * string =
     let
-      fun bytes 0 acc n = (n, acc)
-        | bytes x acc n = bytes (x div 256) (Char.chr (x mod 256) :: acc) (n + 1)
-      val (n, bs) = if x = 0 then (1, [#"\000"]) else bytes x [] 0
+      fun bytes (0, acc, n) = (n, String.implode acc)
+        | bytes (x, acc, n) =
+            bytes (x div 256, Char.chr (IntInf.toInt (x mod 256)) :: acc, n + 1)
     in
-      String.str (Char.chr n) ^ String.implode bs
+      if x < 0 then raise Size
+      else if x = 0 then (1, "\000")
+      else bytes (x, [], 0)
     end
 
-  fun rightEncode (x : int) : string =
-    let
-      fun bytes 0 acc n = (n, acc)
-        | bytes x acc n = bytes (x div 256) (Char.chr (x mod 256) :: acc) (n + 1)
-      val (n, bs) = if x = 0 then (1, [#"\000"]) else bytes x [] 0
-    in
-      String.implode bs ^ String.str (Char.chr n)
-    end
+  fun encodeLeftInf (x : IntInf.int) : string =
+    let val (n, digits) = lengthDigits x
+    in String.str (Char.chr n) ^ digits end
+
+  fun rightEncodeInf (x : IntInf.int) : string =
+    let val (n, digits) = lengthDigits x
+    in digits ^ String.str (Char.chr n) end
+
+  fun encodeLeft (x : int) : string = encodeLeftInf (IntInf.fromInt x)
+  fun rightEncode (x : int) : string = rightEncodeInf (IntInf.fromInt x)
 
   fun encodeString (s : string) : string =
-    encodeLeft (String.size s * 8) ^ s
+    encodeLeftInf (bitLength (String.size s)) ^ s
 
   fun bytePad (x : string) (w : int) : string =
     let
@@ -326,7 +337,7 @@ in
       let
         val paddedKey = Keccak.bytePad (Keccak.encodeString key) 168
         (* SP 800-185 §4: right_encode(L) where L is output length in *bits* *)
-        val input     = paddedKey ^ msg ^ Keccak.rightEncode (outLen * 8)
+        val input     = paddedKey ^ msg ^ Keccak.rightEncodeInf (Keccak.bitLength outLen)
       in
         cshake 168 outLen "KMAC" custom input
       end
@@ -338,7 +349,7 @@ in
     fun mac key custom outLen msg =
       let
         val paddedKey = Keccak.bytePad (Keccak.encodeString key) 136
-        val input     = paddedKey ^ msg ^ Keccak.rightEncode (outLen * 8)
+        val input     = paddedKey ^ msg ^ Keccak.rightEncodeInf (Keccak.bitLength outLen)
       in
         cshake 136 outLen "KMAC" custom input
       end

@@ -17,12 +17,15 @@ sig
   val hex512    : string -> string
 end
 
+(* The output length is in bytes; a negative one raises Size. *)
 signature SHAKE =
 sig
   val hash    : int -> string -> string
   val hashHex : int -> string -> string
 end
 
+(* mac key customization outputBytes message. A negative output length raises
+   Size. *)
 signature KMAC =
 sig
   val mac    : string -> string -> int -> string -> string
