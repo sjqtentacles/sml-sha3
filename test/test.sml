@@ -130,6 +130,36 @@ struct
         , Kmac256.macHex key "My Tagged Application" 64 data )
     in () end
 
+  fun runLengths () =
+    let
+      fun raisesSize name f =
+        check name ((ignore (f ()); false) handle Size => true | _ => false)
+      val () = section "output lengths"
+      val () = raisesSize "SHAKE128 negative" (fn () => Shake128.hash ~1 "m")
+      val () = raisesSize "SHAKE128 hex negative" (fn () => Shake128.hashHex ~1 "m")
+      val () = raisesSize "SHAKE256 negative" (fn () => Shake256.hash ~200 "m")
+      val () = raisesSize "KMAC128 negative" (fn () => Kmac128.mac "k" "" ~1 "m")
+      val () = raisesSize "KMAC256 negative" (fn () => Kmac256.mac "k" "" ~1 "m")
+      val () = raisesSize "KMAC256 hex negative" (fn () => Kmac256.macHex "k" "c" ~32 "m")
+      val () = raisesSize "left_encode negative" (fn () => Keccak.encodeLeft ~8)
+      val () = raisesSize "right_encode negative" (fn () => Keccak.rightEncode ~8)
+      val () = checkString "SHAKE128 zero" ("", Shake128.hash 0 "m")
+      val () = checkString "KMAC128 zero" ("", Kmac128.mac "k" "" 0 "m")
+
+      (* SP 800-185 2.3.1: big-endian base-256 digits, and their count *)
+      val () = section "left_encode / right_encode"
+      fun both name (digits, count) x =
+        ( checkString ("left_encode " ^ name)
+            (count ^ digits, Hex.toHex (Keccak.encodeLeftInf x))
+        ; checkString ("right_encode " ^ name)
+            (digits ^ count, Hex.toHex (Keccak.rightEncodeInf x)) )
+      val () = both "0" ("00", "01") 0
+      val () = both "255" ("ff", "01") 255
+      val () = both "256" ("0100", "02") 256
+      (* the bit length of 2^28 bytes does not fit a 32-bit int *)
+      val () = both "8 * 2^28" ("80000000", "04") (Keccak.bitLength 268435456)
+    in () end
+
   fun runHex () =
     let
       val () = section "Hex codec"
@@ -203,6 +233,7 @@ struct
     ; runShake128 ()
     ; runShake256 ()
     ; runKmac ()
+    ; runLengths ()
     ; runHex ()
     ; runProperties () )
 end
